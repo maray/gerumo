@@ -61,8 +61,12 @@ def plot_model_training_history(history, training_time, model_name, epochs, save
     fig = plt.figure(figsize=(12,6))
     epochs = len(history.history['loss']) #fix: early stop 
     epochs = [i for i in range(1, epochs+1)]
-    plt.plot(epochs, history.history['loss'], "*--", label="Train")
-    plt.plot(epochs, history.history['val_loss'], "*--", label="Validation")
+    if("mse_for_heterosdastic" in history.history):
+        plt.plot(epochs, history.history['mse_for_heterosdastic'], "*--", label="Train")
+        plt.plot(epochs, history.history['val_mse_for_heterosdastic'], "*--", label="Validation")
+    else:
+        plt.plot(epochs, history.history['loss'], "*--", label="Train")
+        plt.plot(epochs, history.history['val_loss'], "*--", label="Validation")
 
     # Style
     plt.title(f'Model {model_name} Training Loss\n Training time {training_time} [min]')

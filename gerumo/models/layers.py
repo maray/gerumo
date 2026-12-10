@@ -75,7 +75,15 @@ class HexConvLayer(Layer):
             "reshape": self.__reshape
         })
         return config
-        
+
+class StopGradient(Layer):
+    """Identity in the forward pass, blocks the gradient in the backward pass."""
+ 
+    def call(self, inputs):
+        return tf.stop_gradient(inputs)
+ 
+    def compute_output_shape(self, input_shape):
+        return input_shape
 
 
 import tensorflow_probability as tfp

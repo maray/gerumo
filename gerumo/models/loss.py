@@ -12,6 +12,8 @@ import tensorflow.keras.backend as K
 import numpy as np
 from functools import reduce
 
+from .tools import (n_targets_from_width, cholesky_factor, _gaussian_nll)
+
 def crossentropy_loss(dimensions=3):
     """Return the Cross Entropy loss function for multidimension probability map."""
     axis = [-i for i in range(1, dimensions+1)]
@@ -68,3 +70,60 @@ def mve_loss(dimensions):
     def loss(y_true, y_params_pred):
         return -y_params_pred.log_prob(y_true)*tf.linalg.norm(y_params_pred.loc - y_true, axis=-1)  + tf.linalg.trace(y_params_pred.covariance()) 
     return loss
+
+#loss for heteroscedastic network without covariance
+def faithful_heteroscedastic_loss_no_covariance(eps=1e-6):
+    """
+    y_true: (batch, n_targets)
+    y_pred: (batch, 2 * n_targets) = [mu | sigma]   (sigma is a standard deviation, > 0)
+    Returns one loss value per sample (Keras averages over the batch).
+    """
+    def loss(y_true, y_pred):
+        y_pred = tf.convert_to_tensor(y_pred)
+        y_true = tf.cast(y_true, y_pred.dtype)
+        n = tf.shape(y_true)[-1]
+        mu = y_pred[:, :n]
+        sigma = y_pred[:, n:] + eps
+ 
+        # Proposal 1: the mean only sees the SSE gradient (mu - y)
+        sse = 0.5 * tf.reduce_sum(tf.square(y_true - mu), axis=-1)
+ 
+        # NLL with mu frozen: its gradient only reaches the sigma head
+        mu_frozen = tf.stop_gradient(mu)
+        nll = tf.reduce_sum(
+            0.5 * tf.math.log(2.0 * np.pi)
+            + tf.math.log(sigma)
+            + 0.5 * tf.square((y_true - mu_frozen) / sigma),
+            axis=-1,
+        )
+        return sse + nll
+    return loss
+
+
+def faithful_heteroscedastic_loss(n, eps=1e-6):
+    """
+    y_true: (batch, n_targets)
+    y_pred: (batch, n(n+3)/2) = [mu | diag(L) | offdiag(L)]
+    Returns one loss value per sample (Keras averages over the batch).
+    """
+    def loss(y_true, y_pred):
+        y_pred = tf.convert_to_tensor(y_pred)
+        y_true = tf.cast(y_true, y_pred.dtype)
+        #n = n_targets_from_width(y_pred.shape[-1])
+        mu = y_pred[:, :n]
+        L = cholesky_factor(y_pred[:, n:], n, eps)
+ 
+        # Proposal 1: the mean only sees the SSE gradient (mu - y)
+        sse = 0.5 * tf.reduce_sum(tf.square(y_true - mu), axis=-1)
+        # NLL with mu frozen: its gradient only reaches the covariance head
+        nll = _gaussian_nll(y_true, tf.stop_gradient(mu), L)
+        return sse + nll
+    return loss
+
+#------------------evaluation function for heteroscedastic network------------
+def mse_for_heteroscedastic(y_true, y_pred):
+    """mse metric for heteroscedastic network"""
+    y_pred = tf.convert_to_tensor(y_pred)
+    y_true = tf.cast(y_true, y_pred.dtype)
+    n = tf.shape(y_true)[-1]
+    return tf.reduce_mean(tf.square(y_true - y_pred[:, :n]), axis=-1)

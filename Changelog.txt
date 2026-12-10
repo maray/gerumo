@@ -208,3 +208,30 @@ evaluate.py:
 Se agregó la ponderación por varianza a los resultados de regresión y reconstrucción del assembler.
 
 Se desactivo el guardado de predicciones y regreciones en el entrenamiento. Deben repararse por los cambios al assembler.
+
+10 diciembre 2026
+
+Se Comienza a agregar la red heteroscedastica. En este parche el entrenamiento funciona.
+
+cnn_det_heteroscedastic.py
+Red heteroscedastica nueva que entrega predicción, varianza y covarianza por cada target. En esta se agregó un nuevo modo de ensamblado: variance weighting. En este se usa la inversa de la varianza como peso para realizar el ensamblado de targets.
+
+layers.py:
+nueva capa de red que detiene el aprendizaje entre una capa y la siguiente. usado para la cabeza de sigma de la red heteroscedastica.
+
+loss.py:
+funciones loss para la red heteroscedastica. a demás de mse de los targets para la validación en el entrenamiento.
+
+tools.py:
+funciones de apoyo para la función loss heteroscedastica: decode_covariance, n_targets_from_width, choleski_params, _placement, _diag_eps, choleski_factor y _gaussian_nll.
+
+metrics.py:
+plot_model_training_history ahora grafica correctamente el parametro mse correcto en vez de loss al graficar el entrenamiento de la red heteroscedastica.
+
+test_variance_ponderation.py:
+Cambios en ejes y titulos. Ejes con unidades.
+
+train_model.py:
+se agregaron las funciones loss para la red heteroscedastica, se agrego el monitoreo a travez de la función mse_for_heteroscedastic, junto con su early stopping.
+
+Se agregaron también archivos de configuración para el entrenamiento de la red heteroscedastica.

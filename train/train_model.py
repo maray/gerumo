@@ -115,12 +115,18 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
         # Checkpoint parameters
         checkpoint_folder = path.join(output_folder, 'checkpoints')
         os.makedirs(checkpoint_folder, exist_ok=False)
-        
-        checkpoint_filepath = "%s_%s_%s_e{epoch:03d}_{val_loss:.4f}"%(model_name, telescope, loss)
-        checkpoint_filepath = path.join(checkpoint_folder, checkpoint_filepath)
-        callbacks.append(
-            keras.callbacks.ModelCheckpoint(checkpoint_filepath, monitor='val_loss', 
-                 verbose=1, save_weights_only=False, mode='min', save_best_only=True))
+        if(loss == "faithfull_heteroscedastic_loss"):
+            checkpoint_filepath = "%s_%s_%s_e{epoch:03d}_{val_mse_for_heteroscedastic:.4f}"%(model_name, telescope, loss)
+            checkpoint_filepath = path.join(checkpoint_folder, checkpoint_filepath)
+            callbacks.append(
+                keras.callbacks.ModelCheckpoint(checkpoint_filepath, monitor='val_mse_for_heteroscedastic', 
+                     verbose=1, save_weights_only=False, mode='min', save_best_only=True))
+        else:
+            checkpoint_filepath = "%s_%s_%s_e{epoch:03d}_{val_loss:.4f}"%(model_name, telescope, loss)
+            checkpoint_filepath = path.join(checkpoint_folder, checkpoint_filepath)
+            callbacks.append(
+                keras.callbacks.ModelCheckpoint(checkpoint_filepath, monitor='val_loss', 
+                     verbose=1, save_weights_only=False, mode='min', save_best_only=True))
     if save_loss:
         # CSV logger parameters
         csv_logger_filename = path.join(output_folder, 'loss.csv')
@@ -163,9 +169,14 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
         )
 
     if (early_stop_patience is not None) and (early_stop_patience > 0):
-        callbacks.append(
-            keras.callbacks.EarlyStopping(monitor='val_loss', patience=early_stop_patience)
-        )
+        if(loss == "faithfull_heteroscedastic_loss"):
+            callbacks.append(
+                keras.callbacks.EarlyStopping(monitor='val_mse_for_heteroscedastic', patience=early_stop_patience)
+            )
+        else:
+            callbacks.append(
+                keras.callbacks.EarlyStopping(monitor='val_loss', patience=early_stop_patience)
+            )
 
     # Train
     input_img_shape = INPUT_SHAPE[f"{input_image_mode}-mask" if input_image_mask else input_image_mode][telescope]
@@ -189,6 +200,8 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
             elif loss == "focal_loss":
                 alphas = get_alphas(telescope,version)
                 loss_ = LOSS[loss](dimensions=len(targets), alphas=alphas, gamma=2.0)
+            elif loss == "faithfull_heteroscedastic_loss":
+                loss_ = LOSS[loss](len(targets))
             else:
                 loss_ = LOSS[loss]()
             ## Optimizer
@@ -196,10 +209,17 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
                 learning_rate=learning_rate,
                 **optimizer_parameters
             )
-            model.compile(
-                optimizer=optimizer_,
-                loss=loss_
-            )
+            if(loss == "faithfull_heteroscedastic_loss"):
+                model.compile(
+                    optimizer=optimizer_,
+                    loss=loss_,
+                    metrics = [mse_for_heteroscedastic]
+                )
+            else:
+                model.compile(
+                    optimizer=optimizer_,
+                    loss=loss_
+                )
     else: 
         model = model_constructor(telescope, input_image_mode, input_image_mask, 
                     input_img_shape, input_features_shape,
@@ -212,6 +232,8 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
         elif loss == "focal_loss":
             alphas = get_alphas(telescope, version)
             loss_ = LOSS[loss](dimensions=len(targets), alphas=alphas, gamma=2.0)
+        elif loss == "faithfull_heteroscedastic_loss":
+            loss_ = LOSS[loss](len(targets))
         else:
             loss_ = LOSS[loss]()
         ## Optimizer
@@ -219,10 +241,17 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
             learning_rate=learning_rate,
             **optimizer_parameters
         )
-        model.compile(
-            optimizer=optimizer_,
-            loss=loss_
-        )
+        if(loss == "faithfull_heteroscedastic_loss"):
+            model.compile(
+                optimizer=optimizer_,
+                loss=loss_,
+                metrics = [mse_for_heteroscedastic]
+            )
+        else:
+            model.compile(
+                optimizer=optimizer_,
+                loss=loss_
+            )
     
     if quiet:
         from contextlib import redirect_stdout

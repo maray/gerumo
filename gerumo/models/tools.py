@@ -12,6 +12,8 @@ __all__ = [
 
 from tensorflow.keras.models import Model
 from tensorflow.keras.layers import Input
+import numpy as np
+import tensorflow as tf
 
 def split_model(model, split_layer_name=None, split_layer_index=None, mc_dropout_layer_prefix="bayesian_"):
     """
@@ -56,3 +58,55 @@ def split_model(model, split_layer_name=None, split_layer_index=None, mc_dropout
             model.get_layer(name=layer.name).get_weights()
         )
     return encoder, regressor
+
+def decode_covariance(chol_params, n, eps=1e-6):
+    """NumPy version: (batch, n(n+1)/2) Cholesky parameters -> covariance matrices (batch, n, n)."""
+    p = np.array(chol_params, dtype=float)
+    p = p + _diag_eps(n, eps).astype(float)
+    L = np.einsum("bk,kij->bij", p, _placement(n).astype(float))
+    return L @ np.swapaxes(L, -1, -2)
+
+#--------------------------support functions for heteroscedastic network loss and training------------
+def n_targets_from_width(width):
+    """Number of targets n from the model output width n(n+3)/2."""
+    if width is None:
+        raise ValueError("The model output width must be static")
+    n = int(round((-3 + tf.math.sqrt(9 + 8 * width)) / 2))
+    if n < 1 or n * (n + 3) // 2 != width:
+        raise ValueError(f"Output width {width} is not n(n+3)/2 for any integer n")
+    return n
+
+def n_cholesky_params(n):
+    return n + n * (n - 1) // 2
+ 
+ 
+def _placement(n):
+    """Constant tensor (n_params, n, n) that places the Cholesky parameters in a lower triangular matrix."""
+    P = np.zeros((n_cholesky_params(n), n, n), dtype=np.float32)
+    for i in range(n):
+        P[i, i, i] = 1.0                      # diagonal
+    k = n
+    for i in range(1, n):
+        for j in range(i):
+            P[k, i, j] = 1.0                  # off-diagonal, row-major
+            k += 1
+    return P
+ 
+ 
+def _diag_eps(n, eps):
+    return np.array([eps] * n + [0.0] * (n * (n - 1) // 2), dtype=np.float32)
+
+def cholesky_factor(chol_params, n, eps=1e-6):
+    """(batch, n(n+1)/2) -> L (batch, n, n), lower triangular, diagonal >= eps."""
+    P = tf.constant(_placement(n), dtype=chol_params.dtype)
+    shift = tf.constant(_diag_eps(n, eps), dtype=chol_params.dtype)
+    return tf.einsum("bk,kij->bij", chol_params + shift, P)
+
+def _gaussian_nll(y, mu, L):
+    """Per-sample NLL of N(y; mu, L L^T). y, mu: (batch, n); L: (batch, n, n)."""
+    n = L.shape[-1]
+    r = (y - mu)[..., tf.newaxis]                                   # (batch, n, 1)
+    z = tf.linalg.triangular_solve(L, r, lower=True)                # L^{-1} r
+    maha = tf.reduce_sum(tf.square(z), axis=[-2, -1])               # r^T Sigma^{-1} r
+    log_det = 2.0 * tf.reduce_sum(tf.math.log(tf.linalg.diag_part(L)), axis=-1)
+    return 0.5 * (n * tf.math.log(2.0 * np.pi) + log_det + maha)

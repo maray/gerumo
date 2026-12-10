@@ -49,6 +49,12 @@ if __name__ == "__main__":
 
     number_of_activated_telescopes = results["number_of_observations"].to_numpy()
     number_of_activated_telescopes = np.array([np.array(x_i) for x_i in number_of_activated_telescopes])
+    if len(config["targets"]) > 1:
+        target_unit = "[rad]"
+        target_unit_2 = "[rad\u00b2]"
+    else:
+        target_unit = "[log10energy(TeV)]"
+        target_unit_2 = "[log10energy(TeV)\u00b2]"
 
     results_intensity = pd.DataFrame()
     results_variance = pd.DataFrame()
@@ -105,6 +111,9 @@ if __name__ == "__main__":
     n_targets = len(config["targets"])
     # Create Figure and axis
     name = config["model_name"]
+
+#Error comparison plot
+
     fig, axs = plt.subplots(1, n_targets, figsize=(n_targets*8.5 ,8))
     plt.suptitle(f"Error for {name} whith Variance and Intensity Ponderation")
 
@@ -127,12 +136,14 @@ if __name__ == "__main__":
 
         sub.scatter(x = x, y = y)
         sub.set_title("Error for {0} with Proportion of {1:%} Higher Variance than Intensity Error".format(target,proportion))
-        sub.set_xlabel("Intensity ponderation error")
-        sub.set_ylabel("Variance ponderation error")
+        sub.set_xlabel(f"Intensity ponderation error {target_unit}")
+        sub.set_ylabel(f"Variance ponderation error {target_unit}")
         sub.plot([0, max_value], [0, max_value], "--")
 
     plt.savefig(join(output_folder, f"error comparisson {name}.png"))
     plt.close()
+
+#Bar plot with MSE
 
     width = 0.2
     x = np.arange(n_targets)
@@ -142,15 +153,17 @@ if __name__ == "__main__":
     axs.bar(x, MSE_intensity, width)
     axs.bar(x + width, MSE_variance, width)
 
-    axs.set_ylabel("Mean square error")
+    axs.set_ylabel(f"Mean square error {target_unit_2}")
     axs.set_xticks(x,config["targets"])
     axs.set_xlabel("Targets")
     axs.legend(["MSE average", "MSE intensity", "MSE variance"])
     plt.savefig(join(output_folder, f"MSE comparisson {name}.png"))
     plt.close()
 
+#Predicted v/s true values plot
+
     fig, axs = plt.subplots(3, n_targets, figsize=(n_targets*8.5, 24))
-    plt.suptitle(f"Predicted values coparison for each assembly method for {name}")
+    plt.suptitle(f"Predicted values comparison for each assembly method for {name}")
 
     for i, target in enumerate(config["targets"]):
         if n_targets > 1:
@@ -165,26 +178,28 @@ if __name__ == "__main__":
         sub = target_sub[0]
         sub.scatter(true_targets, results_average[f"prediction_{target}"])
         sub.plot([min_val, max_val], [min_val, max_val], "--")
-        sub.set_xlabel(f"True {target} values")
-        sub.set_ylabel(f"Predicted average assembly {target} values")
+        sub.set_xlabel(f"True {target} values {target_unit}")
+        sub.set_ylabel(f"Predicted average assembly {target} values {target_unit}")
         sub.set_title("Predicted Values Averaged v/s True Targets with MSE {:.4e} MSE".format(MSE_average[i]))
 
         sub = target_sub[1]
         sub.scatter(true_targets, results_intensity[f"prediction_{target}"])
         sub.plot([min_val, max_val], [min_val, max_val], "--")
-        sub.set_xlabel(f"True {target} values")
-        sub.set_ylabel(f"Predicted intensity assembly {target} values")
+        sub.set_xlabel(f"True {target} values {target_unit}")
+        sub.set_ylabel(f"Predicted intensity assembly {target} values {target_unit}")
         sub.set_title("Predicted Values Weighted by Intensity v/s True Targets with {:.4e} MSE".format(MSE_intensity[i]))
 
         sub = target_sub[2]
         sub.scatter(true_targets, results_variance[f"prediction_{target}"])
         sub.plot([min_val, max_val], [min_val, max_val], "--")
-        sub.set_xlabel(f"True {target} values")
-        sub.set_ylabel(f"Predicted intensity assembly {target} values")
+        sub.set_xlabel(f"True {target} values {target_unit}")
+        sub.set_ylabel(f"Predicted intensity assembly {target} values {target_unit}")
         sub.set_title("Predicted Values Weighted by Variance v/s True Targets with {:.4e} MSE".format(MSE_variance[i]))
 
     plt.savefig(join(output_folder, f"predicted values comparisson {name}.png"))
     plt.close()
+
+#Average intensity by telescope plot
 
     intensity_by_telescope = []
 
