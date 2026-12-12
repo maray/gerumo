@@ -23,3 +23,5 @@ sandbox-checkpoint.ipynb
 ml1/*.h5
 train/*.csv
 train/*.png
+tests/*.png
+tests/*/*.png

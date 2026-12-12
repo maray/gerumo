@@ -134,7 +134,7 @@ def evaluate_unit(model_or_path, config_file, output_folder,
         custom_objects=CUSTOM_OBJECTS
     )
     # Load Dataset from configuration
-    if config["model_constructor"] == "cnn_det_unit":
+    if config["model_constructor"] == "cnn_det_unit" or config["model_constructor"] == "cnn_det_heteroscedastic_unit":
         test_, sample_ = load_dataset_from_assembler_configuration(
             config_file, include_samples_dataset=True, telescopes=[telescope]
         )
@@ -164,11 +164,11 @@ def evaluate_unit(model_or_path, config_file, output_folder,
     # 0. Evaluate with generator
     model_evaluation = assembler.exec_model_evaluate(model, telescope, test_generator, return_predictions=True)
     results = model_evaluation[0]
-    predictions = model_evaluation[1]
+    predictions = np.asarray(model_evaluation[1])
     if len(model_evaluation) > 2:
-        variances = model_evaluation[2]
+        variances = np.asarray(model_evaluation[2])
     if len(model_evaluation) > 5:
-        covariances = model_evaluation[5]
+        covariances = np.asarray(model_evaluation[5])
 
     # 1. Save results in csv file: points, targets, energy, event info and telescope info
     if save_results:
@@ -187,10 +187,16 @@ def evaluate_unit(model_or_path, config_file, output_folder,
             if isinstance(prediction, np.ndarray):
                 np.save(prediction_filepath, prediction)
                 if len(model_evaluation) > 4:
-                    variance = np.asarray(variances[prediction_i])
+                    if len(variances) == 3:
+                        variance = np.asarray(variances[:,prediction_i])
+                    else:
+                        variance = np.asarray(variances[prediction_i])
                     np.save(prediction_filepath, variance)
                 if len(model_evaluation) > 5:
-                    covariance = np.asarray(covariances[prediction_i])
+                    if len(covariances) == 3:
+                        covariance = np.asarray(covariances[:,prediction_i])
+                    else:
+                        covariance = np.asarray(covariances[prediction_i])
                     np.save(prediction_filepath, covariance)
             elif isinstance(prediction, tfp.distributions.MultivariateNormalTriL) :
                 mu = prediction.mean().numpy()
@@ -240,12 +246,18 @@ def evaluate_unit(model_or_path, config_file, output_folder,
             true_targets = [f"true_{target}" for target in config["targets"]]
             target_sample = row[true_targets].to_numpy() 
             # Plot input
-            if config["model_constructor"] == "cnn_det_unit":
+            if config["model_constructor"] == "cnn_det_unit" or config["model_constructor"] == "cnn_det_heteroscedastic_unit":
                 telescopes_ids = row["activated_telescopes"]
                 input_images_samples, input_features_samples = next(iter(input_sample.values()))
-                variance_sample = variances_samples[row["predictions"]]
+                if config["model_constructor"] == "cnn_det_unit":
+                    variance_sample = variances_samples[row["predictions"]]
+                else:
+                    variance_sample = variances_samples[0][row["predictions"]]
                 if len(config["targets"]) == 2:
-                    covariance_sample = covariances_samples[row["predictions"]]
+                    if config["model_constructor"] == "cnn_det_unit":
+                        covariance_sample = covariances_samples[row["predictions"]]
+                    else:
+                        covariance_sample = covariances_samples[0][row["predictions"]]
                 else:
                     covariance_sample = None
                 energy_telescope_sample = energies_telescopes_samples[row["predictions"]]
@@ -423,11 +435,11 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
     # Assembler evaluation
     assembler_evaluation = assembler.evaluate(test_generator, return_predictions=True)
     results = assembler_evaluation[0]
-    predictions = assembler_evaluation[1]
+    predictions = np.asarray(assembler_evaluation[1])
     if len(assembler_evaluation) > 4:
-        variances = assembler_evaluation[2]
+        variances = np.asarray(assembler_evaluation[2])
         if len(assembler_evaluation) > 5:
-            covariances = assembler_evaluation[5]
+            covariances = np.asarray(assembler_evaluation[5])
 
     # 1. Save results in csv file: points, targets, energy, event info and telescope info
     if save_results:
@@ -446,10 +458,16 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
             if isinstance(prediction, np.ndarray):
                 np.save(prediction_filepath, prediction)
                 if len(assembler_evaluation) > 4:
-                    variance = np.asarray(variances[prediction_i])
+                    if len(variances) == 3:
+                        variance = np.asarray(variances[:,prediction_i])
+                    else:
+                        variance = np.asarray(variances[prediction_i])
                     np.save(prediction_filepath, variance)
                 if len(assembler_evaluation) > 5:
-                    covariance = np.asarray(covariances[prediction_i])
+                    if len(covariances) == 3:
+                        covariance = np.asarray(covariances[:,prediction_i])
+                    else:
+                        covariance = np.asarray(covariances[prediction_i])
                     np.save(prediction_filepath, covariance)
             elif isinstance(prediction, tfp.distributions.MultivariateNormalTriL) :
                 mu = prediction.mean().numpy()
@@ -477,8 +495,12 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
             variances_samples = _samples[2]
             energys_telescopes_samples = _samples[3]
             telescope_names = _samples[4]
+            if config["model_constructor"] == "cnn_det_heteroscedastic_unit":
+                variances_samples = variances_samples[0]
         if len(_samples) > 5:
             covariances_samples = _samples[5]
+            if config["model_constructor"] == "cnn_det_heteroscedastic_unit":
+                covariances_samples = covariances_samples[0]
         for _, row in results_samples.iterrows():
             # event  and telescope info
             event_id = row["event_id"]
@@ -523,28 +545,41 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
 
     ## 3. Calculate regression
     print("Regression plots")
-    if config["model_constructor"] == 'cnn_det_unit':
+    if config["model_constructor"] == 'cnn_det_unit' or config["model_constructor"] == "cnn_det_heteroscedastic_unit":
         variances = np.asarray(variances)
+        if config["model_constructor"] == "cnn_det_heteroscedastic_unit":
+            variances = variances[0]
         number_of_activated_telescopes = results["number_of_observations"].to_numpy()
         number_of_activated_telescopes = np.array([np.array(x_i) for x_i in number_of_activated_telescopes])
-#        intensity = assembler_evaluation[3]
-        for t_index, i in enumerate(config["targets"]):
-            results_prediction = None
-#            total_intensity = None
-            total_inverse_variance = None
-            for index, j in enumerate(assembler.telescopes):
-                #weighted_prediction = (results[f"pred_{j}_{i}"] * intensity[:, index])
-                weighted_prediction = (results[f"pred_{j}_{i}"] * number_of_activated_telescopes[:,index]  / variances[:,index,t_index])
-                if results_prediction is None:
-                    results_prediction = weighted_prediction
-#                    total_intensity = intensity[:,index].copy()
-                    total_inverse_variance = number_of_activated_telescopes[:,index] /variances[:,index,t_index].copy()
-                else:
-                    results_prediction += weighted_prediction
-#                    total_intensity += intensity[:,index]
-                    total_inverse_variance += number_of_activated_telescopes[:,index] /variances[:,index,t_index]
-#            results[f"pred_{i}"] = results_prediction / total_intensity
-            results[f"pred_{i}"] = results_prediction / total_inverse_variance
+
+        if config["assembler_mode"] == "intensity_weighting":
+            intensity = assembler_evaluation[3]
+            for t_index, i in enumerate(config["targets"]):
+                results_prediction = None
+                total_intensity = None
+                for index, j in enumerate(assembler.telescopes):
+                    weighted_prediction = (results[f"pred_{j}_{i}"] * intensity[:, index])
+                    if results_prediction is None:
+                        results_prediction = weighted_prediction
+                        total_intensity = intensity[:,index].copy()
+                    else:
+                        results_prediction += weighted_prediction
+                        total_intensity += intensity[:,index]
+                results[f"pred_{i}"] = results_prediction / total_intensity
+                
+        elif config["assembler_mode"] == "variance_weighting":
+            for t_index, i in enumerate(config["targets"]):
+                results_prediction = None
+                total_inverse_variance = None
+                for index, j in enumerate(assembler.telescopes):
+                    weighted_prediction = (results[f"pred_{j}_{i}"] * number_of_activated_telescopes[:,index]  / variances[:,index,t_index])
+                    if results_prediction is None:
+                        results_prediction = weighted_prediction
+                        total_inverse_variance = number_of_activated_telescopes[:,index] /variances[:,index,t_index].copy()
+                    else:
+                        results_prediction += weighted_prediction
+                        total_inverse_variance += number_of_activated_telescopes[:,index] /variances[:,index,t_index]
+                results[f"pred_{i}"] = results_prediction / total_inverse_variance
 
     scores = r2_score(
         results[[f"true_{target}" for target in config["targets"]]], 

@@ -154,8 +154,7 @@ def cnn_det_heteroscedastic_unit(telescope, image_mode, image_mask, input_img_sh
 class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
     def __init__(self, sst1m_model_or_path=None, mst_model_or_path=None, mst_nectar_model_or_path = None, lst_model_or_path=None,
                  targets=[], target_domains=tuple(), target_resolutions=tuple(), target_shapes=(),
-                 assembler_mode="variance_weighting", point_estimation_mode=None, custom_objects=CUSTOM_OBJECTS,
-                 aleatoric_combination="mixture"):
+                 assembler_mode="variance_weighting", point_estimation_mode=None, custom_objects=CUSTOM_OBJECTS):
 
         super().__init__(sst1m_model_or_path=sst1m_model_or_path, mst_model_or_path=mst_model_or_path, mst_nectar_model_or_path = mst_nectar_model_or_path,\
                          lst_model_or_path=lst_model_or_path,
@@ -164,11 +163,7 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
         if assembler_mode not in (None, 'mean', 'intensity_weighting', 'variance_weighting'):
             raise ValueError(f"Invalid assembler_mode: {assembler_mode}")
 
-        if aleatoric_combination not in ('mixture', 'independent'):
-            raise ValueError(f"Invalid aleatoric_combination: {aleatoric_combination}")
-
         self.assemble_mode = assembler_mode or "variance_weighting"
-        self.aleatoric_combination = aleatoric_combination
         self.point_estimation_mode = point_estimation_mode
         self.target_resolutions = target_resolutions
     
@@ -247,12 +242,11 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
         event_ids = []
         true_energy = []
         activated_telescopes = []
-        predictions = []
-        predicted_variance = []
         predictions_points = []
-        variance = []
+        stereoscopic_variance = []
         aleatoric_variance = []
-        covariance = []
+        stereoscopic_covariance = []
+        aleatoric_covariance = []
         number_of_observation_by_event = []
         total_energy_telescope_type = []
         
@@ -270,19 +264,12 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
         for x_batch_j, y_batch_j, meta in tqdm(test_assembler_generator):
             # Model predictions (the last element returned by predict is the aleatoric variance)
             predicted = self.predict(x_batch_j)
-            batch_aleatoric = predicted[-1]
+            batch_aleatoric_variance = predicted[-1]
             if len(self.targets) == 2:
-                [predictions_batch_j, batch_variance, number_of_observations, total_energy_telescope_type_batch, activated_telescopes_event, batch_covariance] = predicted[:-1]
+                batch_aleatoric_covariance = predicted[-2]
+                [predictions_batch_j, batch_stereoscopic_variance, number_of_observations, total_energy_telescope_type_batch, activated_telescopes_event, batch_stereoscopic_covariance] = predicted[:-2]
             else:
-                [predictions_batch_j, batch_variance, number_of_observations, total_energy_telescope_type_batch, activated_telescopes_event] = predicted[:-1]
-            #predicted_values = self.predict(x_batch_j)
-            #predictions_batch_j = predicted_values[:,0].astype(np.float64)
-            #batch_variance = predicted_values[:,1].astype(np.float64)
-            #number_of_observations = predicted_values[:,2,0].astype(np.float64)
-            #total_energy_telescope_type_batch = predicted_values[:,3,0].astype(np.float64)
-            #activated_telescopes_event = predicted_values[:,4,0]
-            #if len(self.targets) == 2:
-                #batch_covariance = predicted_values[:,5,0]
+                [predictions_batch_j, batch_stereoscopic_variance, number_of_observations, total_energy_telescope_type_batch, activated_telescopes_event] = predicted[:-1]
             point_predictions_batch_j = self.point_estimation(predictions_batch_j)
 
             # Update records
@@ -291,21 +278,17 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
             activated_telescopes.extend(meta["activated_telescopes"])
             targets_values.extend(y_batch_j)
             predictions_points.extend(point_predictions_batch_j)
-            variance.extend(batch_variance)
-            aleatoric_variance.extend(batch_aleatoric)
+            stereoscopic_variance.extend(batch_stereoscopic_variance)
+            aleatoric_variance.extend(batch_aleatoric_variance)
             number_of_observation_by_event.extend(number_of_observations)
             total_energy_telescope_type.extend(total_energy_telescope_type_batch)
             if len(self.targets) == 2:
-                covariance.extend(batch_covariance)
+                aleatoric_covariance.extend(batch_aleatoric_covariance)
+                stereoscopic_covariance.extend(batch_stereoscopic_covariance)
             
             # Return inputs
             if return_inputs:
                 inputs_values.extend(x_batch_j)
-
-            # Return predictions
-            if return_predictions:
-                predictions.extend(predictions_batch_j) # problema de dimensiones. Se suma columna en columna en vez de agregar a las 2 columnas
-                predicted_variance.extend(batch_variance)
         
         # ReSet original generator parameters
         test_assembler_generator.target_mode = original_target_mode
@@ -322,21 +305,26 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
         })
         targets_values = np.array(targets_values)
         predictions_points =  np.array(predictions_points)
-        variance = np.array(variance)
+        stereoscopic_variance = np.asarray(stereoscopic_variance)
         aleatoric_variance = np.array(aleatoric_variance)
         total_energy_telescope_type = np.array(total_energy_telescope_type)
         if len(self.targets) == 2:
-            covariance = np.array(covariance)
+            stereoscopic_covariance = np.array(stereoscopic_covariance)
+            aleatoric_covariance = np.array(aleatoric_covariance)
         for i, target in enumerate(test_assembler_generator.targets):
             results[f"true_{target}"] = targets_values[:,i].flatten()
             for j, telescope in enumerate(activated_telescopes_event[0]):
                 results[f"pred_{telescope}_{target}"] = predictions_points[:,j,i].flatten()#select all of one data for j telescope and i target
-                results[f"variance_{telescope}_{target}"] = variance[:,j,i].flatten()                    # spread between observations (latent covariance)
+                results[f"stereoscopic_variance_{telescope}_{target}"] = stereoscopic_variance[:,j,i].flatten()                    # spread between observations (latent covariance)
                 results[f"aleatoric_variance_{telescope}_{target}"] = aleatoric_variance[:,j,i].flatten()  # from the sigma heads
-                results[f"total_variance_{telescope}_{target}"] = (variance[:,j,i] + aleatoric_variance[:,j,i]).flatten()
+                #TODO: comprobar si esta es la manera correcta de sumar varianzas
+                results[f"variance_{telescope}_{target}"] = stereoscopic_variance[:,j,i].flatten() + aleatoric_variance[:,j,i].flatten()
         for i, telescope in enumerate(activated_telescopes_event[0]):
             if len(self.targets) == 2:
-                results[f"covariance_{telescope}"] = covariance[:,i].flatten()
+                results[f"stereoscopic_covariance_{telescope}"] = stereoscopic_covariance[:,i].flatten()
+                results[f"aleatoric_covariance_{telescope}"] = aleatoric_covariance[:,i].flatten()
+                #TODO: comprobar si esta manera de sumarlos es correcto
+                results[f"covariance_{telescope}"] = stereoscopic_covariance[:,i].flatten() + aleatoric_covariance[:,i].flatten()
             results[f"total_energy_{telescope}"] = total_energy_telescope_type[:,i].flatten()
 
         # Return
@@ -345,13 +333,15 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
             results["inputs_values"] = np.arange(len(inputs_values))
             return_value.append(inputs_values)
         if return_predictions:
-            results["predictions"] = np.arange(len(predictions))
-            return_value.append(predictions)
-            return_value.append(predicted_variance)
+            predicted_variance = np.add(aleatoric_variance, stereoscopic_variance)
+            results["predictions"] = np.arange(len(predictions_points))
+            return_value.append(predictions_points)
+            return_value.append([predicted_variance, aleatoric_variance ,stereoscopic_variance])
             return_value.append(total_energy_telescope_type)
             return_value.append(activated_telescopes_event[0])
             if len(self.targets) == 2:
-                return_value.append(covariance)
+                predicted_covariance = np.add(aleatoric_covariance, stereoscopic_covariance)
+                return_value.append([predicted_covariance, aleatoric_covariance, stereoscopic_covariance])
         # results [, inputs_values] [, predictions]
         return return_value if len(return_value) > 1 else return_value[0]
     
@@ -408,33 +398,10 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
             results["predictions"] = np.arange(len(predictions))
             return_value.append(predictions)
         # Return
-        # results [, inputs_values] [, predictions]
         if len(return_value) > 1:
             return return_value 
         else:
             return return_value[0]
-
-    def _aleatoric_variance(self, sigma, intensity):
-        """
-        Combine the per-observation aleatoric variances sigma_i^2 of ONE telescope type.
-        Same weights w_i as the mean (intensity weighting or uniform).
-            mixture     : sum_i w_i   sigma_i^2   (law of total variance; add it to the spread between
-                          observations that `assemble` already computes from the latent covariance)
-            independent : sum_i w_i^2 sigma_i^2   (variance of the weighted mean if the noises were independent;
-                          optimistic, observations of one shower share systematics)
-        Returns an array of shape (n_targets,).
-        """
-        sigma2 = np.square(np.asarray(sigma, dtype=float))          # (n_obs, n_targets)
-        intensity = np.asarray(intensity, dtype=float)
-        if self.assemble_mode == "intensity_weighting" and np.sum(intensity) > 0:
-            w = intensity / np.sum(intensity)
-        elif self.assemble_mode == "variance_weighting":
-            w = 1 / sigma2
-        else:
-            w = np.full(sigma2.shape[0], 1.0 / sigma2.shape[0])
-        if self.aleatoric_combination == "independent":
-            return (w ** 2) @ sigma2
-        return w @ sigma2
 
     #expected value using the assembling of several telescopes  
     #called with 1 event unique id  
@@ -446,6 +413,7 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
         estereoscopic_variance = []
         estereoscopic_covariance = []
         aleatoric_variance = []
+        aleatoric_covariance = []
         mean = []   #np array of the mean of each target inside of np array for each telescope ej: [[alt_LST, az_LST],[alt_MST,az_MST]]
         total_observations = []
         telescope_list = []
@@ -454,9 +422,9 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
             telescope_list.append(telescope)
             intensity_by_telescope = intensity[telescope]
             [predictions, latent_values, weights, sigma, *rest] = y_i_by_telescope[telescope]   # rest = [aleatoric covariance (n_obs, n, n)]
-            #aleatoric_variance.append(self._aleatoric_variance(sigma, intensity_by_telescope))
             a_variance = sigma**2
-            aleatoric_variance.append(a_variance)
+            with np.errstate(divide="ignore"):
+                inv_a_variance = 1 / a_variance
             #calculation of stereoscopic variance and covariance
             if len(predictions) > 1:
                 telescope_variance = []
@@ -468,7 +436,7 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
                     cov_matrix = np.cov(latent_values,rowvar=False)
                 for i in range(len(self.targets)):
                     if self.assemble_mode == "variance_weighting":
-                        cov_matrix = np.cov(latent_values,rowvar=False, aweights= 1/a_variance[:,i]**2)
+                        cov_matrix = np.cov(latent_values,rowvar=False, aweights= inv_a_variance[:,i]**2)
                     var_temp = np.matmul(weights[0][:,i].flatten(),cov_matrix)
                     telescope_variance.append(np.matmul(var_temp,weights[0][:,i]))
                 if len(self.targets) == 2:                                          #estereoscopic_covariance for the targets
@@ -484,41 +452,47 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
                     estereoscopic_covariance.append(0)
                 if intensity_by_telescope == 0: #in the event that there are no measurements for a telescope type
                     mean.append(np.zeros(len(self.targets)))
+                    aleatoric_variance.append(np.full(len(self.targets), np.inf))
+                    if len(self.targets) == 2:
+                        aleatoric_covariance.append(np.inf)
                     total_intensity.append(0)
                     total_observations.append(0)
                     continue
-            #calculation for target mean for event
+            #calculation for target mean and variance for event
             mean_event = []
+            variance_event = []
             if self.assemble_mode == "intensity_weighting":
                 for i in range(len(self.targets)):
                     mean_event.append(np.dot(intensity_by_telescope, predictions[:,i])/np.sum(intensity_by_telescope))
+                    variance_event.append(np.dot(intensity_by_telescope**2, a_variance[:,i]) / np.sum(intensity_by_telescope)**2)
+                if len(self.targets) == 2:
+                    covariance_event = (np.dot(intensity_by_telescope**2, rest[0][:,0,1]) / np.sum(intensity_by_telescope)**2)
+                    aleatoric_covariance.append(covariance_event)
                 mean.append(np.array(mean_event))
+                aleatoric_variance.append(variance_event)
             elif self.assemble_mode == "variance_weighting":
+                cov_weights = []
                 for i in range(len(self.targets)):
-                    mean_event.append(np.dot(1 / a_variance[:,i], predictions[:,i])/np.sum(1 / a_variance[:,i]))
+                    cov_weights.append((inv_a_variance[:,i]) / np.sum(inv_a_variance[:,i]))
+                    mean_event.append(np.dot(cov_weights[i], predictions[:,i]))
+                    variance_event.append(np.array(1 / np.sum(inv_a_variance[:,i])))#simplification of variance ponderation using variance as weight
+                if len(self.targets) == 2:
+                    covariance_event = np.dot(cov_weights[0]*cov_weights[1], rest[0][:,1,0])
+                    aleatoric_covariance.append(covariance_event)
                 mean.append(np.array(mean_event))
+                aleatoric_variance.append(variance_event)
             else:
                 mean.append(np.mean(predictions,axis=0))#not tested
+                aleatoric_variance.append(np.mean(a_variance,axis=0))
+                if len(self.targets) == 2:
+                    aleatoric_covariance.append(np.mean(rest[0][:,0,1]))
             
             total_intensity.append(np.sum(intensity_by_telescope))
             total_observations.append(len(intensity_by_telescope))
-        #estereoscopic_variance = estereoscopic_variance / total_intensity**2
-        #estereoscopic_variance = np.sqrt(estereoscopic_variance)
-        #mean = mean/total_intensity
-        #total_observations = np.tile(total_observations,(len(self.targets),1))
-        #total_intensity = np.tile(total_intensity,(len(self.targets),1))
-        #telescope_list = np.tile(telescope_list,(len(self.targets),1))
         if len(self.targets) == 2:
             #estereoscopic_covariance = np.tile(estereoscopic_covariance,(len(self.targets),1))
-            return [mean, estereoscopic_variance, total_observations, total_intensity, telescope_list, estereoscopic_covariance, aleatoric_variance]
+            return [mean, estereoscopic_variance, total_observations, total_intensity, telescope_list, estereoscopic_covariance, aleatoric_covariance, aleatoric_variance]
         return [mean, estereoscopic_variance, total_observations, total_intensity, telescope_list, aleatoric_variance]
-
-        #y_i_all = np.concatenate(list(y_i_by_telescope.values()))
-        #if self.assemble_mode == "mean":
-        #    yi_assembled = self.mean(y_i_all)
-        #elif self.assemble_mode == "intensity_weighting":
-        #    yi_assembled = self.intensity_weighting(y_i_all, **kwargs)
-        #return yi_assembled
 
     def exec_model_evaluate(self, model, telescope, test_unit_generator, return_inputs=False, return_predictions=False):
         return_values = self.evaluate(test_unit_generator, return_inputs=return_inputs, return_predictions=return_predictions)

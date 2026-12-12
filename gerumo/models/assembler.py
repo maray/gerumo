@@ -54,6 +54,24 @@ class ModelAssembler():
                 or sorted(targets) == sorted(["alt", "az", "log10_mc_energy"])):
             return "complete reconstruction"
 
+    # ---- helpers that work for old (homoscedastic) and new (heteroscedastic) models ----
+    @staticmethod
+    def _build_latent_model(model):
+        """Model that returns the last hidden representation z (input of the heads)."""
+        try:
+            latent = model.get_layer("latent_z").output
+        except ValueError:                      # old models without named layers
+            latent = model.layers[-2].output
+        return Model(inputs=model.inputs, outputs=latent)
+
+    @staticmethod
+    def _mean_head_weights(model):
+        """[kernel, bias] of the dense layer that produces the mean."""
+        try:
+            return model.get_layer("output_mean").get_weights()
+        except ValueError:                      # old models: last layer is the mean head
+            return model.layers[-1].get_weights()
+
     def predict(self, x, pbar=None, **kwargs):
         # TODO: duplicate code
         y_predictions = []
@@ -63,6 +81,8 @@ class ModelAssembler():
             y_total_observations = []
             y_total_intensity = []
             y_telescope_list = []
+            y_aleatoric_variance = []
+            y_aleatoric_covariance = []
             if len(self.targets) == 2:
                 y_covariance = []
             iterator = x if pbar is None else pbar(x)
@@ -81,12 +101,17 @@ class ModelAssembler():
                         intensity_i_by_telescope[telescope] = intensity
                     else:
                         intensity_i_by_telescope[telescope] = np.array([0])
-                        y_i_by_telescope[telescope] = [np.zeros((1,len(self.targets))),np.zeros((1,64)),self.models[telescope].layers[-1].get_weights()]
+                        y_i_by_telescope[telescope] = [np.zeros((1,len(self.targets))),np.zeros((1,64)),self._mean_head_weights(self.models[telescope]),np.zeros((1,len(self.targets)))]
                 #y_i_assembled = self.assemble(y_i_by_telescope, weights=intensity_i_by_telescope)
+                assembled = self.assemble(y_i_by_telescope, weights=intensity_i_by_telescope)
+                aleatoric_variance = assembled[-1]      # per-telescope-type aleatoric variance (from sigma heads)
+                aleatoric_covariance = assembled[-2]
                 if len(self.targets) == 2:
-                    [mean, variance, total_observations, total_intensity, telescope_list, covariance] = self.assemble(y_i_by_telescope, weights=intensity_i_by_telescope)
+                    [mean, variance, total_observations, total_intensity, telescope_list, covariance] = assembled[:-2]
                 else:
-                    [mean, variance, total_observations, total_intensity, telescope_list] = self.assemble(y_i_by_telescope, weights=intensity_i_by_telescope)
+                    [mean, variance, total_observations, total_intensity, telescope_list] = assembled[:-1]
+                y_aleatoric_variance.append(aleatoric_variance)
+                y_aleatoric_covariance.append(aleatoric_covariance)#if there is no covariance, data would be telescopes_list and will not be transmited
                 #y_predictions.append(y_i_assembled)
                 y_mean.append(mean)
                 y_variance.append(variance)
@@ -97,9 +122,9 @@ class ModelAssembler():
                     y_covariance.append(covariance)
             if len(self.targets) == 2:
                 return [y_mean, y_variance, y_total_observations,
-                        y_total_intensity, y_telescope_list, y_covariance]
+                        y_total_intensity, y_telescope_list, y_covariance, y_aleatoric_covariance, y_aleatoric_variance]
             return [y_mean, y_variance, y_total_observations,
-                    y_total_intensity, y_telescope_list]
+                    y_total_intensity, y_telescope_list, y_aleatoric_variance]
 
         elif isinstance(x, Sequence):
             iterator = x if pbar is None else pbar(x)
@@ -143,17 +168,11 @@ class ModelAssembler():
                     # Find epoch model
                     model_name = f"{experiment_name}_e{epoch}"
                     model_or_path = checkpoints_by_epochs[epoch]
-                self.models[telescope] = load_model(model_or_path, custom_objects=custom_objects) #keras load model
-                self.latent_models[telescope] = Model(
-                        inputs = self.models[telescope].inputs,
-                        outputs = self.models[telescope].layers[-2].output
-                )
+                self.models[telescope] = load_model(model_or_path, custom_objects=custom_objects, compile=False) #keras load model
+                self.latent_models[telescope] = self._build_latent_model(self.models[telescope])
             elif isinstance(model_or_path, Model):
                 self.models[telescope] = model_or_path
-                self.latent_models[telescope] = Model(
-                        inputs = self.models[telescope].inputs,
-                        outputs = self.models[telescope].layers[-2].output
-                )
+                self.latent_models[telescope] = self._build_latent_model(self.models[telescope])
         else:
             return self
             

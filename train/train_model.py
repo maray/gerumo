@@ -68,6 +68,11 @@ def train_model(model_name, model_constructor, assembler_constructor, model_extr
     validation_dataset = aggregate_dataset(validation_dataset, az=True, log10_mc_energy=True, hdf5_file=True)
     validation_dataset = filter_dataset(validation_dataset, version, telescope, min_observations, target_domains)
 
+    print("Train dataset:")
+    describe_dataset(train_dataset)
+    print("Validation dataset:")
+    describe_dataset(validation_dataset)
+
     # Preprocessing pipes
     ## input preprocessing
     preprocess_input_pipes = {}

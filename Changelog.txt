@@ -235,3 +235,25 @@ train_model.py:
 se agregaron las funciones loss para la red heteroscedastica, se agrego el monitoreo a travez de la función mse_for_heteroscedastic, junto con su early stopping.
 
 Se agregaron también archivos de configuración para el entrenamiento de la red heteroscedastica.
+
+12 diciembre 2026:
+Se completo la evaluación para alt az en la red heteroscedastica. La ponderación se hace solo con la varianza total.
+
+assembler.py:
+Se agregaron métodos estáticos para obtener los pesos y los valores latentes. Se agregaron las variables de varianza y covarianza aleatoria en el método predict.
+Se agregó una forma de obtener estos valores sin romper la estructura de otras redes (sin probar). mejora de sintaxis del modelo latente con las nuevas funciones.
+
+cnn_det_heteroscedastic.py:
+evaluate: Se eliminó el parámetro de combinación. Se agregó la lógica para almacenar la covarianza. Estandarización de nombres de variables. Varianza y Covarianza total por suma simple.
+Eliminado método: _aleatoric_variance
+assemble: se agregó toda la lógica para ensamblar la covarianza. Se modificó la lógica para el ensamblado de varianza y media. Se modificaron los valores entregados a un telescopio sin medidas de varianza y covarianza a infinito para facilitar el ensamblado.
+
+metrics.py:
+typo
+
+evaluate.py:
+Se agregó la lógica del model constructor heteroscedastico. El ensamblado y gráficos se hacen unicamente con la varianza total (estereo más heteroscedastica) a pesar de que se obtienen las 3 del ensamblado.}
+evaluate_assembler: se agregó lógica para realizar el ensamblado de predicciones finales con intensity_weighting y variance_weighting.
+
+train_model.py:
+Se agregó descripción de los datasets antes de iniciar el entrenamiento.

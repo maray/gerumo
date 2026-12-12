@@ -61,9 +61,9 @@ def plot_model_training_history(history, training_time, model_name, epochs, save
     fig = plt.figure(figsize=(12,6))
     epochs = len(history.history['loss']) #fix: early stop 
     epochs = [i for i in range(1, epochs+1)]
-    if("mse_for_heterosdastic" in history.history):
-        plt.plot(epochs, history.history['mse_for_heterosdastic'], "*--", label="Train")
-        plt.plot(epochs, history.history['val_mse_for_heterosdastic'], "*--", label="Validation")
+    if("mse_for_heteroscedastic" in history.history):
+        plt.plot(epochs, history.history['mse_for_heteroscedastic'], "*--", label="Train")
+        plt.plot(epochs, history.history['val_mse_for_heteroscedastic'], "*--", label="Validation")
     else:
         plt.plot(epochs, history.history['loss'], "*--", label="Train")
         plt.plot(epochs, history.history['val_loss'], "*--", label="Validation")
@@ -613,7 +613,7 @@ def show_gaussian_prediction_2d(prediction, prediction_point, variance, covarian
             mu_i[1],
             s=70,
             marker='o',
-            c=colors[color_select],
+            color=colors[color_select],
             label =f"{telescope_names[i]} prediction {num_activated_telescopes[i]} activations"
         )
       
@@ -622,7 +622,7 @@ def show_gaussian_prediction_2d(prediction, prediction_point, variance, covarian
             y,
             probability_i,
             levels=5,
-            linewidth = 1.2,
+            linewidths = 1,
             linestyles = "dashed",
             alpha=0.7,
             colors = colors[color_select]

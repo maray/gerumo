@@ -1,12 +1,12 @@
 {
-    "model_name": "UMONNA_UNIT_MST_NectarCam_DL1_V1_log10_energy",
+    "model_name": "UMONNA_UNIT_MST_NectarCam_DL1_V2_log10_energy",
     "model_constructor": "umonna_unit",
     "assembler_constructor": "umonna",
     "model_extra_params": {
         "latent_variables": 600
     },
     "telescope" : "MST_NectarCam",
-    "output_folder" : "./output/Training gamma-diffuse/UMONA_DET/log10_energy",
+    "output_folder" : "./output/Training gamma-diffuse/UMONA_DET/log10_energy_prob_map",
     
     "version": "DL1",
     "train_events_csv"    : "../dataset/gamma-diffuse only/train_events.csv",
@@ -25,7 +25,7 @@
     "input_features" : ["x", "y"],
     
     "targets" : ["log10_mc_energy"],
-    "target_mode" : "one_cell",
+    "target_mode" : "probability_map",
     "target_shapes" : {
         "alt": 81, 
         "az": 81, 
@@ -36,7 +36,11 @@
         "az": [-0.25, 0.25], 
         "log10_mc_energy": [-2.351, 2.47]
     },
-    "target_sigmas" : null,
+    "target_sigmas" : {
+        "alt" : 0.002,
+        "az"  : 0.002,
+        "log10_mc_energy" : 0.002
+    },
  
     "preprocessing": {
         "CameraPipe" : {
@@ -56,7 +60,7 @@
     "epochs" : 50,
     "loss" : "crossentropy",
     "optimizer": {
-        "learning_rate": 1e-3,
+        "learning_rate": 1e-5,
         "name": "sgd",
         "extra_parameters": {
             "momentum": 0.01,
