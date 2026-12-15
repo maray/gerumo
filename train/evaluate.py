@@ -287,7 +287,7 @@ def evaluate_unit(model_or_path, config_file, output_folder,
                     variance=variance_sample, covariance=covariance_sample, intensity=energy_telescope_sample,
                     target_resolutions=target_mode_config["target_resolutions"],
                     title=(event_id, numbre_of_activated_telescopes), telescope_names=telescopes_names,
-                    targets_values=target_sample, save_to=prediction_filepath
+                    targets_values=target_sample, save_to=prediction_filepath, assembler_mode=config["assembler_mode"]
                 )
             else:
                 telescope_id =  row["telescope_id"]
@@ -533,7 +533,7 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
                     variance = variance_sample, covariance = covariance_sample, intensity = energy_telescope_sample,
                     target_resolutions = target_mode_config["target_resolutions"],
                     title = (event_id, numbre_of_activated_telescopes), telescope_names = telescope_names,
-                    targets_values = target_sample, save_to=prediction_filepath
+                    targets_values = target_sample, save_to=prediction_filepath, assembler_mode=config["assembler_mode"]
                 )
             else:
                 plot_prediction(
@@ -555,31 +555,33 @@ def evaluate_assembler(assembler_config_file, output_folder=None,
         if config["assembler_mode"] == "intensity_weighting":
             intensity = assembler_evaluation[3]
             for t_index, i in enumerate(config["targets"]):
-                results_prediction = None
-                total_intensity = None
+                results_prediction = 0
+                total_intensity = 0
                 for index, j in enumerate(assembler.telescopes):
                     weighted_prediction = (results[f"pred_{j}_{i}"] * intensity[:, index])
-                    if results_prediction is None:
-                        results_prediction = weighted_prediction
-                        total_intensity = intensity[:,index].copy()
-                    else:
-                        results_prediction += weighted_prediction
-                        total_intensity += intensity[:,index]
+                    results_prediction += weighted_prediction
+                    total_intensity += intensity[:,index]
                 results[f"pred_{i}"] = results_prediction / total_intensity
                 
         elif config["assembler_mode"] == "variance_weighting":
             for t_index, i in enumerate(config["targets"]):
-                results_prediction = None
-                total_inverse_variance = None
+                results_prediction = 0
+                total_inverse_variance = 0
                 for index, j in enumerate(assembler.telescopes):
-                    weighted_prediction = (results[f"pred_{j}_{i}"] * number_of_activated_telescopes[:,index]  / variances[:,index,t_index])
-                    if results_prediction is None:
-                        results_prediction = weighted_prediction
-                        total_inverse_variance = number_of_activated_telescopes[:,index] /variances[:,index,t_index].copy()
-                    else:
-                        results_prediction += weighted_prediction
-                        total_inverse_variance += number_of_activated_telescopes[:,index] /variances[:,index,t_index]
+                    #se quitaron el numero de telescopios activados hasta comprobar que sea correcto.
+                    #weighted_prediction = (results[f"pred_{j}_{i}"] * number_of_activated_telescopes[:,index]  / variances[:,index,t_index])
+                    weighted_prediction = (results[f"pred_{j}_{i}"] / variances[:,index,t_index])
+                    results_prediction += weighted_prediction
+                    #total_inverse_variance += number_of_activated_telescopes[:,index] /variances[:,index,t_index]
+                    total_inverse_variance += 1 /variances[:,index,t_index]
                 results[f"pred_{i}"] = results_prediction / total_inverse_variance
+
+        else:
+            for t_index, i in enumerate(config["targets"]):
+                results_prediction = 0
+                for index, j in enumerate(assembler.telescopes):
+                    results_prediction += results[f"pred_{j}_{i}"]
+                results[f"pred_{i}"] = results_prediction / len(assembler.telescopes)
 
     scores = r2_score(
         results[[f"true_{target}" for target in config["targets"]]], 

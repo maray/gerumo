@@ -257,3 +257,12 @@ evaluate_assembler: se agregó lógica para realizar el ensamblado de prediccion
 
 train_model.py:
 Se agregó descripción de los datasets antes de iniciar el entrenamiento.
+
+14 diciembre 2026:
+Se agregaron diferentes métodos de ensamblaje a los gráficos. Se eliminó el número de telescopios activados de la ponderación debido a que produce resultados fallidos. Muestras no son independientes, por lo que no se puede usar las activaciones. Este dato yá está incluido en los propios valores de la varianza.
+
+evaluate.py:
+Se quito el número de activaciones del ensamblado para las regresiones del assembler.
+
+metrics.py:
+Se agregaron opciones para elegir el método de ensamblado. Se eliminó el número de activaciones del ensamblado.

@@ -151,7 +151,7 @@ def _label_formater(target, use_degrees=False, only_units=False):
 
 def plot_prediction(prediction, prediction_point, targets, target_domains, variance = None, covariance = None, intensity = None,
                               target_resolutions=None,  title=None, telescope_names = None, targets_values=None,
-                              save_to=None):
+                              save_to=None, assembler_mode = None):
     """
     Display the assembled prediction of a event, the probability and the predicted point.
     If targets_values is not None, the target point is included in the figure.
@@ -187,9 +187,9 @@ def plot_prediction(prediction, prediction_point, targets, target_domains, varia
     # point estimator
     if variance is not None:
         if len(targets) == 1:
-            ax = show_gaussian_prediction_1d(prediction, prediction_point, variance, intensity, activated_telescopes, targets, target_domains, telescope_names, targets_values, ax)
+            ax = show_gaussian_prediction_1d(prediction, prediction_point, variance, intensity, activated_telescopes, targets, target_domains, telescope_names, targets_values, ax, assembler_mode)
         elif(len(targets) == 2):
-            ax = show_gaussian_prediction_2d(prediction, prediction_point, variance, covariance, intensity, activated_telescopes, targets, target_domains, telescope_names, targets_values, ax)
+            ax = show_gaussian_prediction_2d(prediction, prediction_point, variance, covariance, intensity, activated_telescopes, targets, target_domains, telescope_names, targets_values, ax, assembler_mode)
         else:
             raise NotImplementedError
     elif np.array_equal(prediction, prediction_point):
@@ -341,7 +341,7 @@ def plot_multi_stereo_prediction(event_index,
 """
 Standard deviation predictions
 """
-def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensity, num_activated_telescopes, targets, target_domains, telescope_names, targets_values=None, axis=None):
+def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensity, num_activated_telescopes, targets, target_domains, telescope_names, targets_values=None, axis=None, assembler_mode = "intensity_weighting"):
     #prediction_point [LST_mean, MST_mean]
     #variance [array([LST]), array([MST])]
     #intensity array([LST, MST])
@@ -375,25 +375,33 @@ def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensit
         valid_telescopes.append(i)
     
     mean = 0
-    #valid_intensity = 0
-    #total_variance = 0
+    valid_intensity = 0
+    total_variance = 0
     total_inverse_variance = 0
     total_activated_telescopes = 0
     
     if len(valid_telescopes) != 0:
-        for i in valid_telescopes:
-            #mean += prediction_point[i]*intensity[i]
-            #valid_intensity += intensity[i]
-            #total_variance += variance[i]*intensity[i]**2
-            mean += prediction_point[i]*num_activated_telescopes[i]/variance[i]
-            total_inverse_variance += num_activated_telescopes[i]/variance[i]
-            total_activated_telescopes += num_activated_telescopes[i]
-        #mean /= valid_intensity
-        #total_variance /= valid_intensity**2
-        mean /= total_inverse_variance
-        total_variance = 1/total_inverse_variance
-        total_variance *= total_activated_telescopes
-    
+        if assembler_mode == "intensity_weighting":
+            for i in valid_telescopes:
+                mean += prediction_point[i]*intensity[i]
+                valid_intensity += intensity[i]
+                total_variance += variance[i]*intensity[i]**2
+            mean /= valid_intensity
+            total_variance /= valid_intensity**2
+        #el número de telescopios activados entrega resultados defectuosos. Suspender el uso hasta estar seguro
+        elif assembler_mode == "variance_weighting":
+            for i in valid_telescopes:
+                #mean += prediction_point[i]*num_activated_telescopes[i]/variance[i]
+                #total_inverse_variance += num_activated_telescopes[i]/variance[i]
+                #total_activated_telescopes += num_activated_telescopes[i]
+                mean += prediction_point[i]/variance[i]
+                total_inverse_variance += 1/variance[i]
+            mean /= total_inverse_variance
+            total_variance = 1/total_inverse_variance
+            #total_variance *= total_activated_telescopes
+        else:
+            mean = np.mean(prediction_point[valid_telescopes])
+            total_variance = np.mean(variance[valid_telescopes])
         pred_plot_mean = norm.pdf(pred_plot_x, loc = mean, scale = np.sqrt(total_variance))
         axis.plot(pred_plot_x,pred_plot_mean, color = colors[7])
     
@@ -428,7 +436,7 @@ def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensit
     axis.legend()
     return axis
 
-def show_gaussian_prediction_2d(prediction, prediction_point, variance, covariance, intensity, num_activated_telescopes, targets, target_domains, telescope_names, targets_values=None, axis=None):
+def show_gaussian_prediction_2d(prediction, prediction_point, variance, covariance, intensity, num_activated_telescopes, targets, target_domains, telescope_names, targets_values=None, axis=None, assembler_mode = "intensity_weighting"):
     #pred points: [LST_alt, LST_az, MST_alt, MST_az]
     #variance : [[LST_alt, LST_az],[MST_alt_MST_az]]
     #covariance: [LST, MST]
@@ -494,12 +502,24 @@ def show_gaussian_prediction_2d(prediction, prediction_point, variance, covarian
         #for i in valid_telescopes
     #}
 
+    #se suspende el uso del numero de telescopios activados.
     weights = []
-    for i in valid_telescopes:
-        weights.append(#[[LST_alt, LST_az],[MST_alt, MST_az]]
-            [(num_activated_telescopes[i]/variance[i,0])/np.sum(num_activated_telescopes[valid_telescopes]/variance[valid_telescopes,0]),
-             (num_activated_telescopes[i]/variance[i,1])/np.sum(num_activated_telescopes[valid_telescopes]/variance[valid_telescopes,1])]
-        )
+    if assembler_mode == "intensity_weighting":
+        for i in valid_telescopes:
+            weights.append(#[[LST_alt, LST_az],[MST_alt, MST_az]]
+                 [intensity[i]/np.sum(intensity[valid_telescopes]),
+                  intensity[i]/np.sum(intensity[valid_telescopes])]
+            )
+    elif assembler_mode == "variance_weighting":
+        for i in valid_telescopes:
+            weights.append(#[[LST_alt, LST_az],[MST_alt, MST_az]]
+                #[(num_activated_telescopes[i]/variance[i,0])/np.sum(num_activated_telescopes[valid_telescopes]/variance[valid_telescopes,0]),
+                #(num_activated_telescopes[i]/variance[i,1])/np.sum(num_activated_telescopes[valid_telescopes]/variance[valid_telescopes,1])]
+                [(1/variance[i,0])/np.sum(1/variance[valid_telescopes,0]),
+                (1/variance[i,1])/np.sum(1/variance[valid_telescopes,1])]
+            )
+    else:
+        weights = np.full((len(valid_telescopes),2),1/len(valid_telescopes))
     
     weights = np.array(weights)
     mu_total = np.zeros(2)
