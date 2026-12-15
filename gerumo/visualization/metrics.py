@@ -378,6 +378,7 @@ def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensit
     #valid_intensity = 0
     #total_variance = 0
     total_inverse_variance = 0
+    total_activated_telescopes = 0
     
     if len(valid_telescopes) != 0:
         for i in valid_telescopes:
@@ -386,10 +387,12 @@ def show_gaussian_prediction_1d(prediction, prediction_point, variance, intensit
             #total_variance += variance[i]*intensity[i]**2
             mean += prediction_point[i]*num_activated_telescopes[i]/variance[i]
             total_inverse_variance += num_activated_telescopes[i]/variance[i]
+            total_activated_telescopes += num_activated_telescopes[i]
         #mean /= valid_intensity
         #total_variance /= valid_intensity**2
         mean /= total_inverse_variance
         total_variance = 1/total_inverse_variance
+        total_variance *= total_activated_telescopes
     
         pred_plot_mean = norm.pdf(pred_plot_x, loc = mean, scale = np.sqrt(total_variance))
         axis.plot(pred_plot_x,pred_plot_mean, color = colors[7])
