@@ -337,3 +337,6 @@ class ModelAssembler():
 
     def assemble(self, y_i_by_telescope, **kwargs):
         raise NotImplementedError
+
+    def evaluate_variance(self, telescope, test_unit_generator, n_bins = 10):
+        raise NotImplementedError

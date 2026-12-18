@@ -266,3 +266,25 @@ Se quito el número de activaciones del ensamblado para las regresiones del asse
 
 metrics.py:
 Se agregaron opciones para elegir el método de ensamblado. Se eliminó el número de activaciones del ensamblado.
+
+18 diciembre 2026:
+Se crearon herramientas de evaluación para la varianza a nivel de ensamblado y a nivel de red.
+
+utils.py:
+Se agregó la opción de especificar el número de muestras deseado para el conjunto de muestras en load_dataset_from_assembler_configuration. Arreglado un bug en load_model_from_configuration. Se agrego compile = False para facilitar la carga del modelo con StopGradient layer.
+
+cnn_det_heteroscedastic.py:
+Se corrigió un error que realizaba la ponderación de la matriz de covarianza estereoscópica utilizando el cuadrado de la varianza invertida.
+Se agregó el método evaluate_variance que genera parámetros de evaluación para la calidad de la varianza para una red utilizando un generador de datos.
+
+stereo_variance_testing.ipynb:
+pruebas de ensamblado de la varianza.
+
+compare_assembly_methods.py:
+Programa que es similar a test_variance_ponderation.py, generando parámetros y gráficos de evaluación para el diferentes técnicas de ensamblado, pero con funciones añadidas y enfocado en cnn_det_heteroscedastic. Implementado para comparar "variance_weighting" con "intensity_weighting".
+
+test_variance_ponderation.py:
+Bugfixes. Si no se entrega el assembler, se entrega un error que interrumpe la ejecución. Si no se entrega output, se utiliza el del archivo del assembler.
+
+evaluate_variance_quality.py:
+Evalua la calidad de la varianza estimada por las redes de un assembler con respecto a sus predicciones y la ground truth del dataset. Genera varios parámetros y gráficos que corresponden a la calidad de las mediciones.

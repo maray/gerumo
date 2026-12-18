@@ -25,11 +25,17 @@ if __name__ == "__main__":
     
     args = vars(ap.parse_args())
     assembler_config = args["assembler"]
+    if assembler_config == None:
+        raise ValueError("No config file given.")
     output_folder = args["output"]
     # Load configuration and models
     config, assembler = load_assembler_from_configuration(
         assembler_config, assemblers=ASSEMBLERS
     )
+
+    if output_folder == None:
+        output_folder = config["output_folder"]
+    
     # Load configuration dataset
     test_ = load_dataset_from_assembler_configuration(
         assembler_config

@@ -200,7 +200,7 @@ def load_dataset_from_configuration(config_file, include_samples_dataset=False,
         return generator, dataset
      
 
-def load_dataset_from_assembler_configuration(assembler_config_file, include_samples_dataset=False, subset='test', telescopes = None):
+def load_dataset_from_assembler_configuration(assembler_config_file, include_samples_dataset=False, subset='test', telescopes = None, number_of_samples = 8):
     # Load configuration
     with open(assembler_config_file) as cfg_file:
         config = json.load(cfg_file)
@@ -239,7 +239,7 @@ def load_dataset_from_assembler_configuration(assembler_config_file, include_sam
         sample_events = [e for e, df in dataset.groupby("event_unique_id") if __same_telescopes(df["type"].unique(), sample_telescopes)]
         # TODO: add custom seed
         r = np.random.RandomState(42)
-        sample_events = r.choice(sample_events, size=8, replace=False)
+        sample_events = r.choice(sample_events, size=number_of_samples, replace=False)
         sample_dataset = dataset[dataset["event_unique_id"].isin(sample_events)]
         if len(sample_dataset) == 0: raise ValueError("Sample dataset is empty.")
     else:
@@ -389,7 +389,7 @@ def load_model_from_configuration(model_or_path, config_file,
             config["targets"], config["target_mode"], target_shapes, 
             **model_extra_params)
     elif isinstance(model_or_path, str):
-        model = load_model(model_or_path, custom_objects=custom_objects)
+        model = load_model(model_or_path, custom_objects=custom_objects, compile = False)
     else:
         model = model_or_path 
 

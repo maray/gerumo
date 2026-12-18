@@ -436,7 +436,7 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
                     cov_matrix = np.cov(latent_values,rowvar=False)
                 for i in range(len(self.targets)):
                     if self.assemble_mode == "variance_weighting":
-                        cov_matrix = np.cov(latent_values,rowvar=False, aweights= inv_a_variance[:,i]**2)
+                        cov_matrix = np.cov(latent_values,rowvar=False, aweights= inv_a_variance[:,i])
                     var_temp = np.matmul(weights[0][:,i].flatten(),cov_matrix)
                     telescope_variance.append(np.matmul(var_temp,weights[0][:,i]))
                 if len(self.targets) == 2:                                          #estereoscopic_covariance for the targets
@@ -514,3 +514,64 @@ class CNN_DET_HETEROSCEDASTIC(ModelAssembler):
             w_i_all = np.concatenate(list(weights.values()))
             if w_i_all.sum() == 0: return np.mean(y_i, axis=0)
             return np.average(y_i, weights=w_i_all, axis=0)
+
+    def evaluate_variance(self, test_unit_generator, telescope, multi_camera=True, n_bins = 10):
+        target_values = None
+        predictions = None
+        predicted_sigmas = None
+        predicted_var = None
+        for batch_x, batch_t, batch_meta in tqdm(test_unit_generator):
+            if multi_camera:
+                for i, x in enumerate(batch_x):
+                    x = x[telescope]
+                    [batch_p, batch_latent_values, weights, batch_sigma, *_] = self.model_estimation(x, telescope)
+                    if target_values is None:
+                        target_values = np.full_like(batch_p, batch_t[i])
+                        predictions = batch_p
+                        predicted_sigmas = batch_sigma
+                        predicted_var = batch_sigma**2
+                    else:
+                        target_values = np.concatenate((target_values,np.full_like(batch_p, batch_t[i])))
+                        predictions = np.concatenate((predictions, batch_p))
+                        predicted_sigmas = np.concatenate((predicted_sigmas, batch_sigma))
+                        predicted_var = np.concatenate((predicted_var, batch_sigma**2))
+            else:
+                [batch_p, batch_latent_values, weights, batch_sigma, *_] = self.model_estimation(batch_x, telescope)
+                if target_values == None:
+                    target_values = batch_t
+                    predictions = batch_p
+                    predicted_sigmas = batch_sigma
+                    predicted_var = batch_sigma**2
+                else:
+                    target_values.concatenate(batch_t, axis=0)
+                    predictions.concatenate(batch_p, axis=0)
+                    predicted_sigmas.concatenate(batch_sigma, axis=0)
+                    predicted_var.concatenate(batch_sigma**2, axis=0)
+
+        var_analysis = pd.DataFrame()
+        data = pd.DataFrame()
+
+        for t_index, target in enumerate(self.targets):
+            y, mu, sigma, var = target_values[:,t_index], predictions[:,t_index], predicted_sigmas[:,t_index], predicted_var[:,t_index]
+            z = (y - mu) / sigma
+            edges = np.linspace(0, 1, n_bins + 1)
+            p_hat = np.histogram(st.norm.cdf(z), bins=edges)[0] / len(z)
+            idx = np.digitize(var, np.quantile(var, np.linspace(0, 1, n_bins + 1))[1:-1])
+            error_pairs = [(np.sqrt(var[idx == b].mean()), np.sqrt(np.mean((y - mu)[idx == b] ** 2))) for b in range(n_bins)]
+            var_analysis[(telescope, target)] = {
+                "target": target,
+                "telescope" : telescope,
+                "model": self.__class__.__name__,
+                "rmse": np.sqrt(np.mean((y - mu) ** 2)),
+                "z_mean": z.mean(), "z_std": z.std(),
+                "cov68": np.mean(np.abs(z) < 1), "cov95": np.mean(np.abs(z) < 1.96),
+                "mean_sigma": sigma.mean(),
+                "ece": np.sum((p_hat - np.diff(edges)) ** 2),
+                "nll": np.mean(0.5 * np.log(2 * np.pi * var) + 0.5 * z ** 2),
+                "crps": np.mean(sigma * (z * (2 * st.norm.cdf(z) - 1) + 2 * st.norm.pdf(z) - 1 / np.sqrt(np.pi))),
+            }
+            data[target] = {
+                "z": z,
+                "pairs": error_pairs
+            }
+        return [var_analysis, data]
